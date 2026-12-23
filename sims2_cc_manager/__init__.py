@@ -1,0 +1,4 @@
+"""Sims 2 CC & Mod Library Manager package."""
+
+__version__ = "1.0.0"
+__app_name__ = "Sims 2 CC & Mod Library Manager"

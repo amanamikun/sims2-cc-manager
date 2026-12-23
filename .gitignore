@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.sims2_cc_manager_undo.json
+*.html
+!docs/*.html
+.pytest_cache/
