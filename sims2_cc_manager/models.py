@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ResourceKey:
     """Unique DBPF TGI resource identifier."""
 
@@ -162,6 +162,8 @@ class ScanResult:
     mesh_warnings: List[MeshWarning] = field(default_factory=list)
     conflicts: List[ConflictGroup] = field(default_factory=list)
     other_files_count: int = 0
+    hashed_bytes: int = 0   # bytes fully read for SHA-256 on this scan (cache misses only)
+    total_bytes: int = 0
 
     @property
     def total_size_bytes(self) -> int:

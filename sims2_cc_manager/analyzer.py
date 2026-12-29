@@ -168,8 +168,9 @@ def analyze_conflicts(packages: List[PackageInfo], max_conflicts: int = 400) -> 
         if len(pkgs) < 2:
             continue
         # Ignore if every conflicting package is an exact SHA-256 duplicate (already reported as duplicate)
-        unique_hashes = {p.sha256 for p in pkgs if p.sha256}
-        if len(unique_hashes) <= 1 and len(pkgs) > 1:
+        # Files without a hash have a unique size, so they cannot be byte-identical.
+        unique_contents = {p.sha256 or f"path:{p.path}" for p in pkgs}
+        if len(unique_contents) <= 1:
             continue
 
         severity = "HIGH" if rkey.type_id in HIGH_CONFLICT_TYPES else "MEDIUM"

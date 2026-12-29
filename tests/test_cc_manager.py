@@ -178,7 +178,7 @@ class TestSims2CCManager(unittest.TestCase):
             zf.writestr("InsideZip.package", b"DBPF" + b"\x00" * 92)
             zf.writestr("../evil_escape.txt", b"should be skipped")
 
-        res = scan_downloads(self.root)
+        res = scan_downloads(self.root, cache_path=self.root.parent / f"{self.root.name}_cache.json")
 
         self.assertEqual(len(res.packages), 8)
         self.assertEqual(len(res.archives), 1)
@@ -233,6 +233,40 @@ class TestSims2CCManager(unittest.TestCase):
         md_file = export_markdown_report(res, self.root / "report.md")
         self.assertIn("Sims 2 CC &amp; Mod Library Report", html_file.read_text(encoding="utf-8"))
         self.assertIn("Báo Cáo Kho CC & Mod", md_file.read_text(encoding="utf-8"))
+
+    def test_unique_size_files_skip_hashing_and_cache_reuse(self) -> None:
+        make_dbpf_v1(self.root / "A.package", [(TYPE_GMDC, 1, 1, 0)], payload=b"x" * 10)
+        make_dbpf_v1(self.root / "B.package", [(TYPE_GMDC, 1, 2, 0)], payload=b"y" * 20)
+        big = b"z" * 200_000
+        make_dbpf_v1(self.root / "Big1.package", [(TYPE_GMDC, 1, 3, 0)], payload=big)
+        make_dbpf_v1(self.root / "sub" / "Big2.package", [(TYPE_GMDC, 1, 3, 0)], payload=big)
+        cache = self.root.parent / f"{self.root.name}_c2.json"
+        try:
+            res = scan_downloads(self.root, cache_path=cache)
+            by_name = {p.name: p for p in res.packages}
+            self.assertEqual(by_name["A.package"].sha256, "")
+            self.assertEqual(by_name["B.package"].sha256, "")
+            self.assertEqual(len(res.duplicates), 1)
+            self.assertEqual(res.hashed_bytes, 2 * by_name["Big1.package"].size_bytes)
+            # Same-TGI identical copies must not be reported as a conflict
+            self.assertEqual(res.conflicts, [])
+
+            res2 = scan_downloads(self.root, cache_path=cache)
+            self.assertEqual(res2.hashed_bytes, 0)
+            self.assertEqual(len(res2.duplicates), 1)
+        finally:
+            cache.unlink(missing_ok=True)
+
+    def test_scan_cancel(self) -> None:
+        import threading
+
+        from sims2_cc_manager.scanner import ScanCancelled
+
+        make_dbpf_v1(self.root / "A.package", [(TYPE_GMDC, 1, 1, 0)])
+        ev = threading.Event()
+        ev.set()
+        with self.assertRaises(ScanCancelled):
+            scan_downloads(self.root, cancel_event=ev, use_cache=False)
 
     def test_gui_initialization(self) -> None:
         from sims2_cc_manager.gui import Sims2CCManagerApp

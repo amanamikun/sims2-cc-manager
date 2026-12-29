@@ -24,7 +24,9 @@ from .organizer import (
     undo_last_batch,
 )
 from .reporter import export_html_report, export_markdown_report, format_size
-from .scanner import scan_downloads
+from .scanner import ScanCancelled, scan_downloads
+
+MAX_LIBRARY_ROWS = 3000
 
 UNDO_HISTORY_FILENAME = ".sims2_cc_manager_undo.json"
 
@@ -111,6 +113,8 @@ class Sims2CCManagerApp(tk.Tk):
         self.category_rules: Dict[str, List[str]] = copy.deepcopy(DEFAULT_CATEGORY_RULES)
         self.current_previews: List[FileOperationPreview] = []
         self._is_busy = False
+        self._cancel_event = threading.Event()
+        self._search_after_id: Optional[str] = None
 
         self.dir_var = tk.StringVar(value=initial_dir or _detect_default_sims2_downloads())
         self.search_var = tk.StringVar()
@@ -162,6 +166,8 @@ class Sims2CCManagerApp(tk.Tk):
         ttk.Button(top, text="Chọn thư mục...", command=self._browse_dir).pack(side="left", padx=2)
         self.scan_btn = ttk.Button(top, text="Quét ngay", style="Accent.TButton", command=self._start_scan)
         self.scan_btn.pack(side="left", padx=4)
+        self.cancel_btn = ttk.Button(top, text="Dừng quét", command=self._cancel_scan, state="disabled")
+        self.cancel_btn.pack(side="left", padx=2)
         ttk.Button(top, text="Xuất HTML", command=self._export_html).pack(side="left", padx=2)
         ttk.Button(top, text="Xuất Markdown", command=self._export_md).pack(side="left", padx=2)
         ttk.Button(top, text="Hoàn tác (Undo)", command=self._undo_last).pack(side="left", padx=(6, 0))
@@ -246,7 +252,7 @@ class Sims2CCManagerApp(tk.Tk):
         ttk.Label(bar, text="Tìm kiếm:").pack(side="left", padx=(0, 6))
         search_entry = ttk.Entry(bar, textvariable=self.search_var, width=38)
         search_entry.pack(side="left", padx=(0, 12))
-        self.search_var.trace_add("write", lambda *_: self._refresh_library_table())
+        self.search_var.trace_add("write", lambda *_: self._schedule_library_refresh())
 
         ttk.Label(bar, text="Phân loại:").pack(side="left", padx=(0, 6))
         self.cat_combo = ttk.Combobox(
@@ -446,6 +452,7 @@ class Sims2CCManagerApp(tk.Tk):
     def _set_busy(self, busy: bool, status_text: Optional[str] = None) -> None:
         self._is_busy = busy
         self.scan_btn.configure(state="disabled" if busy else "normal")
+        self.cancel_btn.configure(state="normal" if busy else "disabled")
         if status_text:
             self.status_var.set(status_text)
 
@@ -468,6 +475,8 @@ class Sims2CCManagerApp(tk.Tk):
         self._clear_tree(self.preview_tree)
 
         rules_snapshot = copy.deepcopy(self.category_rules)
+        self._cancel_event = threading.Event()
+        cancel_event = self._cancel_event
 
         def _worker() -> None:
             def _progress(curr: int, total: int, msg: str) -> None:
@@ -475,12 +484,28 @@ class Sims2CCManagerApp(tk.Tk):
                 self.after(0, lambda: self._update_progress(pct, msg))
 
             try:
-                res = scan_downloads(root, category_rules=rules_snapshot, progress_cb=_progress)
+                res = scan_downloads(
+                    root,
+                    category_rules=rules_snapshot,
+                    progress_cb=_progress,
+                    cancel_event=cancel_event,
+                )
                 self.after(0, lambda: self._on_scan_complete(res))
+            except ScanCancelled:
+                self.after(0, lambda: self._set_busy(False, "Đã dừng quét theo yêu cầu."))
             except Exception as exc:
                 self.after(0, lambda: self._on_scan_error(str(exc)))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _cancel_scan(self) -> None:
+        self._cancel_event.set()
+        self.status_var.set("Đang dừng quét...")
+
+    def _schedule_library_refresh(self) -> None:
+        if self._search_after_id is not None:
+            self.after_cancel(self._search_after_id)
+        self._search_after_id = self.after(300, self._refresh_library_table)
 
     def _update_progress(self, pct: int, msg: str) -> None:
         self.progress.configure(value=pct)
@@ -495,7 +520,8 @@ class Sims2CCManagerApp(tk.Tk):
         self._set_busy(
             False,
             f"Quét hoàn tất {len(result.packages)} file .package ({format_size(result.total_size_bytes)}) "
-            f"lúc {result.scanned_at.strftime('%H:%M:%S')}.",
+            f"lúc {result.scanned_at.strftime('%H:%M:%S')} — chỉ đọc toàn bộ {format_size(result.hashed_bytes)} "
+            f"để tính SHA-256 (còn lại bỏ qua vì khác kích thước hoặc đã có cache).",
         )
         self.progress.configure(value=100)
         self._refresh_all_views()
@@ -601,11 +627,14 @@ class Sims2CCManagerApp(tk.Tk):
             )
 
     def _refresh_library_table(self) -> None:
+        self._search_after_id = None
         self._clear_tree(self.library_tree)
         if not self.scan_result:
             return
         q = self.search_var.get().strip().lower()
         cat_filter = self.category_filter_var.get()
+        shown = 0
+        matched = 0
 
         for pkg in sorted(self.scan_result.packages, key=lambda p: p.relative_path.lower()):
             if cat_filter != "Tất cả" and pkg.detected_category != cat_filter:
@@ -616,6 +645,10 @@ class Sims2CCManagerApp(tk.Tk):
                 and q not in pkg.dbpf.role_label.lower()
             ):
                 continue
+            matched += 1
+            if shown >= MAX_LIBRARY_ROWS:
+                continue
+            shown += 1
             self.library_tree.insert(
                 "",
                 "end",
@@ -625,9 +658,14 @@ class Sims2CCManagerApp(tk.Tk):
                     pkg.dbpf.role_label,
                     format_size(pkg.size_bytes),
                     pkg.created_time.strftime("%Y-%m-%d %H:%M"),
-                    pkg.sha256[:12],
+                    pkg.sha256[:12] if pkg.sha256 else "— (size duy nhất)",
                     pkg.suggested_clean_name or "OK",
                 ),
+            )
+        if matched > shown:
+            self.status_var.set(
+                f"Đang hiển thị {shown}/{matched} file khớp. Gõ từ khóa hoặc chọn phân loại để lọc; "
+                "báo cáo HTML chứa đầy đủ mọi file."
             )
 
     def _show_previews(self, previews: List[FileOperationPreview], label: str) -> None:
