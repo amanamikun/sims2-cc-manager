@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import ctypes
+import sys
 import threading
 import webbrowser
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Dict, List, Optional
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import __app_name__, __version__
+from . import __app_name__, __repo__, __version__
 from .archives import detect_extractors, extract_archive
 from .models import FileOperationPreview, ScanResult
 from .organizer import (
@@ -25,10 +26,19 @@ from .organizer import (
 )
 from .reporter import export_html_report, export_markdown_report, format_size
 from .scanner import ScanCancelled, scan_downloads
+from .updater import ReleaseCheckResult, check_github_release
 
 MAX_LIBRARY_ROWS = 3000
 
 UNDO_HISTORY_FILENAME = ".sims2_cc_manager_undo.json"
+
+
+def _resource_path(relative_path: str) -> Path:
+    """Resolve bundled data paths for both PyInstaller --onefile and source runs."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        return Path(meipass) / relative_path
+    return Path(__file__).resolve().parent.parent / relative_path
 
 
 def _detect_default_sims2_downloads() -> str:
@@ -103,9 +113,11 @@ class Sims2CCManagerApp(tk.Tk):
     """Main Tkinter desktop application."""
 
     def __init__(self, initial_dir: Optional[str] = None) -> None:
+        self._set_windows_app_id()
         super().__init__()
         self._enable_hidpi()
         self.title(f"{__app_name__} v{__version__}")
+        self._apply_window_icon()
         self.geometry("1260x780")
         self.minsize(1020, 640)
 
@@ -125,6 +137,18 @@ class Sims2CCManagerApp(tk.Tk):
 
         self._configure_styles()
         self._build_ui()
+
+    @staticmethod
+    def _set_windows_app_id() -> None:
+        if sys.platform == "win32":
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("amanamikun.Sims2CCManager")
+
+    def _apply_window_icon(self) -> None:
+        if sys.platform != "win32":
+            return
+        ico = _resource_path("assets/app.ico")
+        if ico.is_file():
+            self.iconbitmap(default=str(ico))
 
     @staticmethod
     def _enable_hidpi() -> None:
@@ -170,7 +194,8 @@ class Sims2CCManagerApp(tk.Tk):
         self.cancel_btn.pack(side="left", padx=2)
         ttk.Button(top, text="Xuất HTML", command=self._export_html).pack(side="left", padx=2)
         ttk.Button(top, text="Xuất Markdown", command=self._export_md).pack(side="left", padx=2)
-        ttk.Button(top, text="Hoàn tác (Undo)", command=self._undo_last).pack(side="left", padx=(6, 0))
+        ttk.Button(top, text="Hoàn tác (Undo)", command=self._undo_last).pack(side="left", padx=(6, 2))
+        ttk.Button(top, text="Cập nhật", command=self._check_updates).pack(side="left", padx=(2, 0))
 
         # 2. Summary KPI Cards
         kpi_frame = ttk.Frame(self, padding=(12, 4, 12, 8))
@@ -857,6 +882,43 @@ class Sims2CCManagerApp(tk.Tk):
             return
         saved = export_markdown_report(self.scan_result, Path(out))
         messagebox.showinfo("Xuất Markdown thành công", f"Đã lưu báo cáo tại:\n{saved}")
+
+    def _check_updates(self) -> None:
+        self.status_var.set("Đang kiểm tra bản mới trên GitHub...")
+
+        def _worker() -> None:
+            try:
+                res = check_github_release(__repo__, __version__)
+                self.after(0, lambda: self._show_update_result(res))
+            except RuntimeError as exc:
+                err_msg = str(exc)
+                self.after(0, lambda: self._show_update_error(err_msg))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _show_update_result(self, res: ReleaseCheckResult) -> None:
+        if res.has_update:
+            self.status_var.set(f"Có phiên bản mới v{res.latest_version} trên GitHub.")
+            target_url = res.exe_download_url or res.release_url
+            if messagebox.askyesno(
+                "Có bản cập nhật mới",
+                f"Phiên bản hiện tại: v{res.current_version}\n"
+                f"Phiên bản mới nhất: v{res.latest_version} ({res.release_name})\n\n"
+                "Mở trình duyệt để tải file .exe mới nhất từ GitHub?",
+            ):
+                webbrowser.open(target_url)
+        else:
+            self.status_var.set(f"Đang dùng bản mới nhất (v{res.current_version}).")
+            if messagebox.askyesno(
+                "Đã là bản mới nhất",
+                f"Bạn đang dùng phiên bản mới nhất (v{res.current_version}).\n\n"
+                "Bạn có muốn mở trang GitHub Releases không?",
+            ):
+                webbrowser.open(res.release_url)
+
+    def _show_update_error(self, err_msg: str) -> None:
+        self.status_var.set(f"Kiểm tra cập nhật thất bại: {err_msg}")
+        messagebox.showwarning("Không kiểm tra được cập nhật", err_msg)
 
 
 def launch_gui(initial_dir: Optional[str] = None) -> None:

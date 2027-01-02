@@ -23,7 +23,13 @@ Công cụ quản lý kho Custom Content (`.package`), phát hiện file trùng 
   - `.rar` / `.7z`: tự động gọi `UnRAR.exe`, `WinRAR.exe`, `7z.exe` hoặc `tar.exe` có sẵn trên Windows và cất file nén gốc vào `_Extracted_Archives_Backup/`.
 - **Xuất báo cáo HTML tương tác** (có ô tìm kiếm & bộ lọc trạng thái) và **báo cáo Markdown (`.md`)**.
 
-## Cách chạy
+## Tải file `.exe` (Không cần cài Python)
+
+Vào mục **[GitHub Releases](https://github.com/amanamikun/sims2-cc-manager/releases/latest)**, tải **`Sims2CCManager.exe`** và nhấp đúp để mở ngay (có icon riêng, không hiện cửa sổ dòng lệnh đen, có nút **Cập nhật** kiểm tra bản mới trực tiếp từ GitHub).
+
+Mỗi khi push code hoặc tạo tag `v*` (ví dụ `v1.0.0`), GitHub Actions (`.github/workflows/build-exe.yml`) tự động chạy test, đóng gói `Sims2CCManager.exe` bằng PyInstaller trên `windows-latest` và đăng lên Releases kèm file checksum `.sha256`.
+
+## Cách chạy từ mã nguồn
 
 ### Giao diện Desktop (GUI)
 - Nhấp đúp vào `run.bat`, hoặc chạy trong terminal:

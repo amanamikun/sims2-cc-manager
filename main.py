@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import sys
+import traceback
 from pathlib import Path
 from typing import Optional
 
@@ -50,7 +52,23 @@ def main() -> int:
 
     from sims2_cc_manager.gui import launch_gui
 
-    launch_gui(initial_dir=args.folder)
+    try:
+        launch_gui(initial_dir=args.folder)
+    except Exception:
+        tb = traceback.format_exc()
+        if getattr(sys, "frozen", False):
+            import tkinter as tk
+            from tkinter import messagebox
+
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showerror(
+                f"Lỗi khởi chạy — {__app_name__}",
+                f"Ứng dụng gặp lỗi không mong muốn:\n\n{tb}",
+            )
+            root.destroy()
+            return 1
+        raise
     return 0
 
 
