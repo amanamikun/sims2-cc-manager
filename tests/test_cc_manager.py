@@ -269,8 +269,6 @@ class TestSims2CCManager(unittest.TestCase):
             scan_downloads(self.root, cancel_event=ev, use_cache=False)
 
     def test_updater_version_and_release_check(self) -> None:
-        import io
-        import json
         from unittest.mock import patch
 
         from sims2_cc_manager.updater import check_github_release, parse_version
@@ -278,28 +276,21 @@ class TestSims2CCManager(unittest.TestCase):
         self.assertEqual(parse_version("v1.2.3"), (1, 2, 3))
         self.assertGreater(parse_version("v1.0.1"), parse_version("1.0.0"))
 
-        payload = json.dumps(
-            {
-                "tag_name": "v1.1.0",
-                "name": "Sims 2 CC Manager v1.1.0",
-                "html_url": "https://github.com/amanamikun/sims2-cc-manager/releases/tag/v1.1.0",
-                "assets": [
-                    {
-                        "name": "Sims2CCManager.exe",
-                        "browser_download_url": "https://github.com/amanamikun/sims2-cc-manager/releases/download/v1.1.0/Sims2CCManager.exe",
-                    }
-                ],
-            }
-        ).encode("utf-8")
+        class _FakeRedirect:
+            def __init__(self, url: str) -> None:
+                self._url = url
 
-        class _FakeResp(io.BytesIO):
+            def geturl(self) -> str:
+                return self._url
+
             def __enter__(self):
                 return self
 
             def __exit__(self, *args):
                 return False
 
-        with patch("urllib.request.urlopen", side_effect=lambda *a, **kw: _FakeResp(payload)):
+        redirect_url = "https://github.com/amanamikun/sims2-cc-manager/releases/tag/v1.1.0"
+        with patch("urllib.request.urlopen", side_effect=lambda *a, **kw: _FakeRedirect(redirect_url)):
             res = check_github_release("amanamikun/sims2-cc-manager", "1.0.0")
             self.assertTrue(res.has_update)
             self.assertEqual(res.latest_version, "1.1.0")
