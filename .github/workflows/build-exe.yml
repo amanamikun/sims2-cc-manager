@@ -66,10 +66,11 @@ jobs:
           $notes = @"
           ## Sims 2 CC & Mod Library Manager $tag
 
-          Tải file **Sims2CCManager.exe** bên dưới và nhấp đúp để chạy ngay (không cần cài Python).
+          Download **Sims2CCManager.exe** below and double-click to run (no Python installation required).
 
-          - Tự động đọc cấu trúc DBPF v1.x của The Sims 2, hỗ trợ quét kho 20GB+ nhanh với bộ lọc kích thước + cache.
-          - Đính kèm mã kiểm tra toàn vẹn `Sims2CCManager.exe.sha256`.
+          - Native Sims 2 DBPF v1.x parser for missing-mesh warnings and TGI conflict detection.
+          - Optimized for 20GB+ CC libraries with size-gated SHA-256 hashing, 64KB pre-filtering, threaded reads, and persistent hash caching.
+          - Includes `Sims2CCManager.exe.sha256` for integrity verification.
           "@
           gh release create $tag `
             dist/Sims2CCManager.exe `
